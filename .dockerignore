@@ -1,0 +1,48 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+dist
+build
+.venv
+venv
+.mypy_cache
+.ruff_cache
+.pytest_cache
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Node (UI dev)
+node_modules
+
+# Data & logs
+data/
+logs/
+*.log
+*.db
+*.sqlite
+
+# Docker
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+# Docs & misc
+docs/
+tests/
+README.md
+LICENSE

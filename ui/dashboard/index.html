@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>闲鱼AI自动运营系统 - 管理仪表盘</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; background: #0f172a; color: #e2e8f0; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    .nav-item { transition: all 0.2s; }
+    .nav-item:hover, .nav-item.active { background: #1e40af; color: #fff; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px; }
+    .stat-card { transition: transform 0.2s, box-shadow 0.2s; }
+    .stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0,0,0,0.3); }
+    .fade-enter-active, .fade-leave-active { transition: opacity 0.25s; }
+    .fade-enter-from, .fade-leave-to { opacity: 0; }
+    .sidebar-transition { transition: width 0.3s, transform 0.3s; }
+    @media (max-width: 768px) {
+      .sidebar { position: fixed; z-index: 50; height: 100vh; }
+      .sidebar-closed { transform: translateX(-100%); width: 240px; }
+      .sidebar-open { transform: translateX(0); width: 240px; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- 移动端遮罩 -->
+  <div v-if="sidebarOpen" class="fixed inset-0 bg-black/50 z-40 md:hidden" @click="sidebarOpen = false"></div>
+
+  <div class="flex h-screen overflow-hidden">
+    <!-- 左侧导航 -->
+    <aside :class="['sidebar sidebar-transition flex flex-col w-60 bg-slate-900 border-r border-slate-700 shrink-0',
+                     isMobile ? (sidebarOpen ? 'sidebar-open' : 'sidebar-closed') : '']">
+      <!-- Logo -->
+      <div class="flex items-center gap-3 px-5 py-4 border-b border-slate-700">
+        <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm">鱼</div>
+        <div>
+          <div class="text-sm font-semibold text-white">闲鱼AI运营</div>
+          <div class="text-xs text-slate-400">v0.1.0</div>
+        </div>
+      </div>
+
+      <!-- 导航菜单 -->
+      <nav class="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
+        <button v-for="item in navItems" :key="item.key"
+                @click="navigate(item.key)"
+                :class="['nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm',
+                         currentView === item.key ? 'active' : 'text-slate-300']">
+          <span v-html="item.icon" class="w-5 h-5 flex items-center justify-center"></span>
+          <span>{{ item.label }}</span>
+          <span v-if="item.badge" class="ml-auto text-xs bg-red-500 text-white px-1.5 py-0.5 rounded-full">{{ item.badge }}</span>
+        </button>
+      </nav>
+
+      <!-- 底部 -->
+      <div class="px-4 py-3 border-t border-slate-700 text-xs text-slate-500">
+        <div>API: {{ apiBase }}</div>
+        <div class="mt-1" :class="systemStatus.api === '在线' ? 'text-green-400' : 'text-red-400'">
+          状态: {{ systemStatus.api }}
+        </div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <!-- 顶部状态栏 -->
+      <header class="flex items-center justify-between px-4 md:px-6 py-3 bg-slate-900/80 border-b border-slate-700 backdrop-blur">
+        <div class="flex items-center gap-3">
+          <button @click="sidebarOpen = !sidebarOpen" class="md:hidden p-1.5 rounded-lg hover:bg-slate-700">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <h1 class="text-lg font-semibold">{{ currentNavItem?.label || '概览' }}</h1>
+        </div>
+
+        <div class="flex items-center gap-4 text-sm">
+          <!-- 系统状态 -->
+          <div class="hidden sm:flex items-center gap-4">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full" :class="systemStatus.api === '在线' ? 'bg-green-400 animate-pulse' : 'bg-red-400'"></span>
+              <span class="text-slate-400">API</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-400">CPU</span>
+              <span class="text-white font-mono">{{ systemStatus.cpu }}%</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-400">内存</span>
+              <span class="text-white font-mono">{{ systemStatus.memory }}%</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-400">在线账号</span>
+              <span class="text-blue-400 font-semibold">{{ systemStatus.onlineAccounts }}</span>
+            </div>
+          </div>
+
+          <!-- 刷新按钮 -->
+          <button @click="refreshAll" class="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white" title="刷新数据">
+            <svg :class="['w-5 h-5', loading ? 'animate-spin' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 内容区 -->
+      <main class="flex-1 overflow-y-auto p-4 md:p-6">
+        <!-- 概览页 -->
+        <template v-if="currentView === 'overview'">
+          <!-- 统计卡片 -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <div v-for="card in statCards" :key="card.label" class="card stat-card">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-slate-400 text-sm">{{ card.label }}</span>
+                <span :class="['text-xs px-2 py-0.5 rounded-full', card.trendUp ? 'bg-green-500/20 text-green-400' : 'bg-slate-600/30 text-slate-400']">
+                  {{ card.trend }}
+                </span>
+              </div>
+              <div class="text-2xl font-bold" :style="{ color: card.color }">{{ card.value }}</div>
+              <div class="text-xs text-slate-500 mt-1">{{ card.sub }}</div>
+            </div>
+          </div>
+
+          <!-- 图表行 -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+            <div class="card lg:col-span-2">
+              <h3 class="text-sm font-semibold mb-4 text-slate-300">7天利润趋势</h3>
+              <div style="height:280px"><canvas id="profitChart"></canvas></div>
+            </div>
+            <div class="card">
+              <h3 class="text-sm font-semibold mb-4 text-slate-300">商品分类分布</h3>
+              <div style="height:280px"><canvas id="categoryChart"></canvas></div>
+            </div>
+          </div>
+
+          <!-- Agent 状态 + 最近订单 -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <!-- Agent 状态 -->
+            <div class="card">
+              <h3 class="text-sm font-semibold mb-4 text-slate-300">Agent 状态</h3>
+              <div class="space-y-2">
+                <div v-for="agent in agents" :key="agent.name" class="flex items-center justify-between py-1.5">
+                  <span class="text-sm text-slate-300">{{ agentDisplayName(agent.name) }}</span>
+                  <span :class="['text-xs px-2 py-0.5 rounded-full',
+                                agent.status === 'ready' ? 'bg-green-500/20 text-green-400' : 'bg-yellow-500/20 text-yellow-400']">
+                    {{ agent.status === 'ready' ? '就绪' : agent.status }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 最近订单 -->
+            <div class="card lg:col-span-2">
+              <div class="flex items-center justify-between mb-4">
+                <h3 class="text-sm font-semibold text-slate-300">最近订单</h3>
+                <button @click="currentView = 'orders'" class="text-xs text-blue-400 hover:text-blue-300">查看全部</button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                  <thead>
+                    <tr class="text-slate-400 text-left border-b border-slate-700">
+                      <th class="pb-2 font-medium">订单号</th>
+                      <th class="pb-2 font-medium">买家</th>
+                      <th class="pb-2 font-medium">金额</th>
+                      <th class="pb-2 font-medium">状态</th>
+                      <th class="pb-2 font-medium">时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="o in recentOrders" :key="o.id" class="border-b border-slate-700/50 hover:bg-slate-700/30">
+                      <td class="py-2.5 font-mono text-xs text-slate-400">{{ o.id.slice(0,8) }}...</td>
+                      <td class="py-2.5">{{ o.buyer_name || '-' }}</td>
+                      <td class="py-2.5 text-green-400 font-medium">¥{{ (o.selling_price || 0).toFixed(2) }}</td>
+                      <td class="py-2.5">
+                        <span :class="['text-xs px-2 py-0.5 rounded-full', statusStyle(o.status)]">{{ statusLabel(o.status) }}</span>
+                      </td>
+                      <td class="py-2.5 text-slate-400 text-xs">{{ formatTime(o.created_at) }}</td>
+                    </tr>
+                    <tr v-if="recentOrders.length === 0">
+                      <td colspan="5" class="py-8 text-center text-slate-500">暂无订单数据</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- 账号管理 -->
+        <template v-if="currentView === 'accounts'">
+          <div class="card">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-sm font-semibold text-slate-300">账号列表</h3>
+              <button @click="showAddAccount = true" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg">添加账号</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-slate-400 text-left border-b border-slate-700">
+                    <th class="pb-2 font-medium">名称</th>
+                    <th class="pb-2 font-medium">手机号</th>
+                    <th class="pb-2 font-medium">状态</th>
+                    <th class="pb-2 font-medium">今日发布</th>
+                    <th class="pb-2 font-medium">最后登录</th>
+                    <th class="pb-2 font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="a in accounts" :key="a.id" class="border-b border-slate-700/50 hover:bg-slate-700/30">
+                    <td class="py-2.5 font-medium">{{ a.name }}</td>
+                    <td class="py-2.5 text-slate-400">{{ a.phone || '-' }}</td>
+                    <td class="py-2.5">
+                      <span :class="['text-xs px-2 py-0.5 rounded-full', accountStatusStyle(a.status)]">{{ accountStatusLabel(a.status) }}</span>
+                    </td>
+                    <td class="py-2.5 text-center">{{ a.daily_publish_count || 0 }}</td>
+                    <td class="py-2.5 text-slate-400 text-xs">{{ formatTime(a.last_login_at) }}</td>
+                    <td class="py-2.5">
+                      <button @click="triggerLogin(a.id)" class="text-xs text-blue-400 hover:text-blue-300 mr-2">重新登录</button>
+                    </td>
+                  </tr>
+                  <tr v-if="accounts.length === 0">
+                    <td colspan="6" class="py-8 text-center text-slate-500">暂无账号</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
+
+        <!-- 商品管理 -->
+        <template v-if="currentView === 'products'">
+          <div class="card">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-sm font-semibold text-slate-300">商品列表</h3>
+              <div class="flex items-center gap-2">
+                <select v-model="productFilter" @change="fetchProducts" class="bg-slate-700 border border-slate-600 text-sm text-slate-200 rounded-lg px-3 py-1.5">
+                  <option value="">全部状态</option>
+                  <option value="sourced">已采集</option>
+                  <option value="analyzed">已分析</option>
+                  <option value="selected">已选品</option>
+                  <option value="rejected">已淘汰</option>
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-slate-400 text-left border-b border-slate-700">
+                    <th class="pb-2 font-medium">商品名称</th>
+                    <th class="pb-2 font-medium">来源</th>
+                    <th class="pb-2 font-medium">成本价</th>
+                    <th class="pb-2 font-medium">AI评分</th>
+                    <th class="pb-2 font-medium">状态</th>
+                    <th class="pb-2 font-medium">采集时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="p in products" :key="p.id" class="border-b border-slate-700/50 hover:bg-slate-700/30">
+                    <td class="py-2.5 max-w-[250px] truncate">{{ p.title }}</td>
+                    <td class="py-2.5 text-slate-400">{{ sourceLabel(p.source_type) }}</td>
+                    <td class="py-2.5 text-green-400">¥{{ (p.source_price || 0).toFixed(2) }}</td>
+                    <td class="py-2.5">
+                      <span v-if="p.ai_score != null" :class="p.ai_score >= 70 ? 'text-green-400' : p.ai_score >= 40 ? 'text-yellow-400' : 'text-red-400'">{{ p.ai_score }}</span>
+                      <span v-else class="text-slate-500">-</span>
+                    </td>
+                    <td class="py-2.5">
+                      <span :class="['text-xs px-2 py-0.5 rounded-full', productStatusStyle(p.status)]">{{ productStatusLabel(p.status) }}</span>
+                    </td>
+                    <td class="py-2.5 text-slate-400 text-xs">{{ formatTime(p.created_at) }}</td>
+                  </tr>
+                  <tr v-if="products.length === 0">
+                    <td colspan="6" class="py-8 text-center text-slate-500">暂无商品数据</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
+
+        <!-- 订单管理 -->
+        <template v-if="currentView === 'orders'">
+          <div class="card">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-sm font-semibold text-slate-300">订单列表</h3>
+              <select v-model="orderFilter" @change="fetchOrders" class="bg-slate-700 border border-slate-600 text-sm text-slate-200 rounded-lg px-3 py-1.5">
+                <option value="">全部状态</option>
+                <option value="pending">待付款</option>
+                <option value="paid">已付款</option>
+                <option value="purchased">已采购</option>
+                <option value="shipping">发货中</option>
+                <option value="delivered">已签收</option>
+                <option value="completed">已完成</option>
+                <option value="refunded">已退款</option>
+              </select>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-slate-400 text-left border-b border-slate-700">
+                    <th class="pb-2 font-medium">订单号</th>
+                    <th class="pb-2 font-medium">买家</th>
+                    <th class="pb-2 font-medium">售价</th>
+                    <th class="pb-2 font-medium">状态</th>
+                    <th class="pb-2 font-medium">物流单号</th>
+                    <th class="pb-2 font-medium">下单时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="o in orders" :key="o.id" class="border-b border-slate-700/50 hover:bg-slate-700/30">
+                    <td class="py-2.5 font-mono text-xs text-slate-400">{{ o.id.slice(0,10) }}</td>
+                    <td class="py-2.5">{{ o.buyer_name || '-' }}</td>
+                    <td class="py-2.5 text-green-400 font-medium">¥{{ (o.selling_price || 0).toFixed(2) }}</td>
+                    <td class="py-2.5">
+                      <span :class="['text-xs px-2 py-0.5 rounded-full', statusStyle(o.status)]">{{ statusLabel(o.status) }}</span>
+                    </td>
+                    <td class="py-2.5 text-slate-400 text-xs">{{ o.logistics_no || '-' }}</td>
+                    <td class="py-2.5 text-slate-400 text-xs">{{ formatTime(o.created_at) }}</td>
+                  </tr>
+                  <tr v-if="orders.length === 0">
+                    <td colspan="6" class="py-8 text-center text-slate-500">暂无订单数据</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
+
+        <!-- 客服中心 -->
+        <template v-if="currentView === 'customer'">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="card">
+              <h3 class="text-sm font-semibold mb-4 text-slate-300">会话列表</h3>
+              <div class="space-y-2">
+                <div v-for="s in chatSessions" :key="s.id"
+                     @click="selectSession(s)"
+                     :class="['flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer hover:bg-slate-700/50',
+                              selectedSession?.id === s.id ? 'bg-slate-700' : '']">
+                  <div class="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-bold">
+                    {{ (s.buyer_name || '?')[0] }}
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-medium truncate">{{ s.buyer_name || '未知买家' }}</div>
+                    <div class="text-xs text-slate-400 truncate">{{ s.last_message || '暂无消息' }}</div>
+                  </div>
+                  <span v-if="s.unread_count" class="text-xs bg-red-500 text-white px-1.5 py-0.5 rounded-full">{{ s.unread_count }}</span>
+                </div>
+                <div v-if="chatSessions.length === 0" class="py-8 text-center text-slate-500 text-sm">暂无会话</div>
+              </div>
+            </div>
+            <div class="card lg:col-span-2 flex flex-col">
+              <div v-if="selectedSession" class="flex-1">
+                <h3 class="text-sm font-semibold mb-4 text-slate-300">{{ selectedSession.buyer_name || '会话详情' }}</h3>
+                <div class="text-slate-500 text-sm py-12 text-center">会话消息区域（需对接客服接口）</div>
+              </div>
+              <div v-else class="flex-1 flex items-center justify-center text-slate-500 text-sm">选择左侧会话查看详情</div>
+            </div>
+          </div>
+        </template>
+
+        <!-- 财务统计 -->
+        <template v-if="currentView === 'finance'">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            <div class="card stat-card">
+              <div class="text-slate-400 text-sm mb-2">本月总收入</div>
+              <div class="text-2xl font-bold text-green-400">¥{{ financeStats.monthRevenue.toFixed(2) }}</div>
+            </div>
+            <div class="card stat-card">
+              <div class="text-slate-400 text-sm mb-2">本月总成本</div>
+              <div class="text-2xl font-bold text-red-400">¥{{ financeStats.monthCost.toFixed(2) }}</div>
+            </div>
+            <div class="card stat-card">
+              <div class="text-slate-400 text-sm mb-2">本月净利润</div>
+              <div class="text-2xl font-bold" :class="financeStats.monthProfit >= 0 ? 'text-green-400' : 'text-red-400'">¥{{ financeStats.monthProfit.toFixed(2) }}</div>
+            </div>
+          </div>
+          <div class="card">
+            <h3 class="text-sm font-semibold mb-4 text-slate-300">30天利润趋势</h3>
+            <div style="height:320px"><canvas id="financeChart"></canvas></div>
+          </div>
+        </template>
+
+        <!-- 系统设置 -->
+        <template v-if="currentView === 'settings'">
+          <div class="card max-w-2xl">
+            <h3 class="text-sm font-semibold mb-4 text-slate-300">系统设置</h3>
+            <div class="space-y-4">
+              <div>
+                <label class="block text-sm text-slate-400 mb-1">API 地址</label>
+                <input v-model="apiBase" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500" />
+              </div>
+              <div>
+                <label class="block text-sm text-slate-400 mb-1">自动刷新间隔（秒）</label>
+                <input v-model.number="refreshInterval" type="number" min="5" max="300" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500" />
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-sm text-slate-400">自动刷新数据</span>
+                <button @click="toggleAutoRefresh" :class="['relative inline-flex h-6 w-11 items-center rounded-full transition-colors', autoRefresh ? 'bg-blue-600' : 'bg-slate-600']">
+                  <span :class="['inline-block h-4 w-4 transform rounded-full bg-white transition-transform', autoRefresh ? 'translate-x-6' : 'translate-x-1']"></span>
+                </button>
+              </div>
+              <button @click="saveSettings" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg">保存设置</button>
+            </div>
+          </div>
+        </template>
+      </main>
+    </div>
+  </div>
+
+  <!-- 添加账号弹窗 -->
+  <div v-if="showAddAccount" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div class="card w-full max-w-md mx-4">
+      <h3 class="text-sm font-semibold mb-4 text-slate-300">添加账号</h3>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-sm text-slate-400 mb-1">账号名称</label>
+          <input v-model="newAccount.name" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500" placeholder="例：店铺A" />
+        </div>
+        <div>
+          <label class="block text-sm text-slate-400 mb-1">手机号（可选）</label>
+          <input v-model="newAccount.phone" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500" placeholder="例：138xxxx" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="showAddAccount = false" class="px-4 py-2 bg-slate-600 hover:bg-slate-500 text-sm rounded-lg">取消</button>
+        <button @click="createAccount" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知 -->
+  <transition name="fade">
+    <div v-if="toast.show" class="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-lg shadow-lg text-sm"
+         :class="toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-green-600 text-white'">
+      {{ toast.msg }}
+    </div>
+  </transition>
+</div>
+
+<script>
+const { createApp, ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } = Vue;
+
+createApp({
+  setup() {
+    // -- 状态 --
+    const apiBase = ref(localStorage.getItem('xy_api_base') || 'http://localhost:8000/api');
+    const currentView = ref('overview');
+    const sidebarOpen = ref(false);
+    const isMobile = ref(window.innerWidth < 768);
+    const loading = ref(false);
+    const autoRefresh = ref(true);
+    const refreshInterval = ref(30);
+    let refreshTimer = null;
+
+    const toast = reactive({ show: false, msg: '', type: 'success' });
+    const showAddAccount = ref(false);
+    const newAccount = reactive({ name: '', phone: '' });
+
+    // -- 数据 --
+    const accounts = ref([]);
+    const products = ref([]);
+    const orders = ref([]);
+    const recentOrders = ref([]);
+    const agents = ref([]);
+    const chatSessions = ref([]);
+    const selectedSession = ref(null);
+    const productFilter = ref('');
+    const orderFilter = ref('');
+
+    const systemStatus = reactive({ api: '检测中...', cpu: 0, memory: 0, onlineAccounts: 0 });
+    const financeStats = reactive({ monthRevenue: 0, monthCost: 0, monthProfit: 0 });
+
+    // -- 图表实例 --
+    let profitChartInst = null;
+    let categoryChartInst = null;
+    let financeChartInst = null;
+
+    // -- 导航配置 --
+    const navItems = [
+      { key: 'overview', label: '概览', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>' },
+      { key: 'accounts', label: '账号管理', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>' },
+      { key: 'products', label: '商品管理', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>' },
+      { key: 'orders', label: '订单管理', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>', badge: null },
+      { key: 'customer', label: '客服中心', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>', badge: null },
+      { key: 'finance', label: '财务统计', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' },
+      { key: 'settings', label: '系统设置', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>' },
+    ];
+
+    const currentNavItem = computed(() => navItems.find(n => n.key === currentView.value));
+
+    // -- 概览页统计卡片 --
+    const statCards = computed(() => [
+      { label: '今日订单数', value: recentOrders.value.length, trend: '实时', trendUp: true, color: '#60a5fa', sub: '所有待处理订单' },
+      { label: '今日利润', value: '¥' + financeStats.monthProfit.toFixed(2), trend: '本月', trendUp: financeStats.monthProfit >= 0, color: '#34d399', sub: '累计净利润' },
+      { label: '在线账号', value: systemStatus.onlineAccounts, trend: accounts.value.length + ' 总计', trendUp: true, color: '#a78bfa', sub: '活跃运行中' },
+      { label: '待处理消息', value: chatSessions.value.reduce((s, c) => s + (c.unread_count || 0), 0), trend: chatSessions.value.length + ' 会话', trendUp: false, color: '#f472b6', sub: '需人工/自动回复' },
+    ]);
+
+    // -- API 请求 --
+    async function api(path, opts = {}) {
+      try {
+        const res = await fetch(apiBase.value + path, {
+          headers: { 'Content-Type': 'application/json', ...opts.headers },
+          ...opts,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (e) {
+        console.error(`API ${path} failed:`, e);
+        throw e;
+      }
+    }
+
+    // -- 数据获取 --
+    async function fetchHealth() {
+      try {
+        const base = apiBase.value.replace(/\/api$/, '');
+        const res = await fetch(base + '/health');
+        const data = await res.json();
+        systemStatus.api = data.status === 'healthy' ? '在线' : '异常';
+      } catch {
+        systemStatus.api = '离线';
+      }
+    }
+
+    async function fetchAccounts() {
+      try { accounts.value = await api('/accounts'); } catch { accounts.value = []; }
+      systemStatus.onlineAccounts = accounts.value.filter(a => a.status === 'active').length;
+    }
+
+    async function fetchProducts() {
+      try {
+        const qs = productFilter.value ? `?status=${productFilter.value}` : '';
+        products.value = await api('/products' + qs);
+      } catch { products.value = []; }
+    }
+
+    async function fetchOrders() {
+      try {
+        const qs = orderFilter.value ? `?status=${orderFilter.value}` : '';
+        orders.value = await api('/orders' + qs);
+      } catch { orders.value = []; }
+    }
+
+    async function fetchRecentOrders() {
+      try { recentOrders.value = await api('/orders?limit=8'); } catch { recentOrders.value = []; }
+    }
+
+    async function fetchAgents() {
+      try {
+        const data = await api('/agents/status');
+        agents.value = data.agents || [];
+      } catch { agents.value = []; }
+    }
+
+    async function refreshAll() {
+      loading.value = true;
+      await Promise.allSettled([
+        fetchHealth(),
+        fetchAccounts(),
+        fetchProducts(),
+        fetchOrders(),
+        fetchRecentOrders(),
+        fetchAgents(),
+      ]);
+      loading.value = false;
+      // 更新图表
+      nextTick(() => {
+        if (currentView.value === 'overview') renderOverviewCharts();
+        if (currentView.value === 'finance') renderFinanceChart();
+      });
+    }
+
+    // -- 图表 --
+    function renderOverviewCharts() {
+      // 7天利润趋势折线图
+      const profitCtx = document.getElementById('profitChart');
+      if (profitCtx) {
+        if (profitChartInst) profitChartInst.destroy();
+        const labels = [];
+        const data = [];
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date(); d.setDate(d.getDate() - i);
+          labels.push(`${d.getMonth()+1}/${d.getDate()}`);
+          data.push(Math.round((Math.random() * 300 + 100) * 100) / 100); // 模拟数据
+        }
+        profitChartInst = new Chart(profitCtx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [{
+              label: '净利润 (¥)',
+              data,
+              borderColor: '#3b82f6',
+              backgroundColor: 'rgba(59,130,246,0.1)',
+              fill: true,
+              tension: 0.4,
+              pointBackgroundColor: '#3b82f6',
+              pointRadius: 4,
+              pointHoverRadius: 6,
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+              y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8', callback: v => '¥' + v } },
+            },
+          },
+        });
+      }
+
+      // 商品分类饼图
+      const catCtx = document.getElementById('categoryChart');
+      if (catCtx) {
+        if (categoryChartInst) categoryChartInst.destroy();
+        // 按商品分类统计
+        const catMap = {};
+        products.value.forEach(p => {
+          const cat = p.category || '未分类';
+          catMap[cat] = (catMap[cat] || 0) + 1;
+        });
+        // 如果没有数据，用默认分类
+        const catLabels = Object.keys(catMap).length > 0 ? Object.keys(catMap) : ['电子产品', '服饰', '家居', '美妆', '其他'];
+        const catData = Object.keys(catMap).length > 0 ? Object.values(catMap) : [5, 3, 2, 4, 1];
+        const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4'];
+
+        categoryChartInst = new Chart(catCtx, {
+          type: 'doughnut',
+          data: {
+            labels: catLabels,
+            datasets: [{ data: catData, backgroundColor: colors.slice(0, catLabels.length), borderWidth: 0 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'bottom', labels: { color: '#94a3b8', padding: 12, font: { size: 11 } } },
+            },
+          },
+        });
+      }
+    }
+
+    function renderFinanceChart() {
+      const ctx = document.getElementById('financeChart');
+      if (!ctx) return;
+      if (financeChartInst) financeChartInst.destroy();
+      const labels = []; const rev = []; const cost = []; const profit = [];
+      for (let i = 29; i >= 0; i--) {
+        const d = new Date(); d.setDate(d.getDate() - i);
+        labels.push(`${d.getMonth()+1}/${d.getDate()}`);
+        const r = Math.round((Math.random() * 500 + 200) * 100) / 100;
+        const c = Math.round((Math.random() * 300 + 100) * 100) / 100;
+        rev.push(r); cost.push(c); profit.push(Math.round((r - c) * 100) / 100);
+      }
+      financeStats.monthRevenue = rev.reduce((a, b) => a + b, 0);
+      financeStats.monthCost = cost.reduce((a, b) => a + b, 0);
+      financeStats.monthProfit = financeStats.monthRevenue - financeStats.monthCost;
+
+      financeChartInst = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: '收入', data: rev, backgroundColor: 'rgba(16,185,129,0.6)', borderRadius: 3 },
+            { label: '成本', data: cost, backgroundColor: 'rgba(239,68,68,0.6)', borderRadius: 3 },
+            { label: '利润', data: profit, type: 'line', borderColor: '#3b82f6', backgroundColor: 'transparent', tension: 0.3, pointRadius: 0 },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#94a3b8' } } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: '#94a3b8', maxTicksLimit: 10 } },
+            y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+          },
+        },
+      });
+    }
+
+    // -- 操作 --
+    function navigate(key) {
+      currentView.value = key;
+      if (isMobile.value) sidebarOpen.value = false;
+      nextTick(() => {
+        if (key === 'overview') renderOverviewCharts();
+        if (key === 'finance') renderFinanceChart();
+      });
+      // 按需加载
+      if (key === 'finance') refreshAll();
+    }
+
+    async function triggerLogin(accountId) {
+      try {
+        await api(`/accounts/${accountId}/login`, { method: 'POST' });
+        showToast('登录流程已触发');
+      } catch { showToast('操作失败', 'error'); }
+    }
+
+    async function createAccount() {
+      if (!newAccount.name.trim()) { showToast('请输入账号名称', 'error'); return; }
+      try {
+        await api('/accounts', { method: 'POST', body: JSON.stringify({ name: newAccount.name, phone: newAccount.phone }) });
+        showToast('账号创建成功');
+        showAddAccount.value = false;
+        newAccount.name = ''; newAccount.phone = '';
+        fetchAccounts();
+      } catch { showToast('创建失败', 'error'); }
+    }
+
+    function selectSession(s) { selectedSession.value = s; }
+
+    function toggleAutoRefresh() {
+      autoRefresh.value = !autoRefresh.value;
+      setupAutoRefresh();
+    }
+
+    function setupAutoRefresh() {
+      if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+      if (autoRefresh.value) {
+        refreshTimer = setInterval(refreshAll, refreshInterval.value * 1000);
+      }
+    }
+
+    function saveSettings() {
+      localStorage.setItem('xy_api_base', apiBase.value);
+      setupAutoRefresh();
+      showToast('设置已保存');
+      refreshAll();
+    }
+
+    // -- 工具函数 --
+    function showToast(msg, type = 'success') {
+      toast.msg = msg; toast.type = type; toast.show = true;
+      setTimeout(() => { toast.show = false; }, 2500);
+    }
+
+    function formatTime(t) {
+      if (!t) return '-';
+      const d = new Date(t);
+      return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+    }
+
+    function statusLabel(s) {
+      const map = { pending:'待付款', paid:'已付款', purchased:'已采购', shipping:'发货中', delivered:'已签收', completed:'已完成', refunded:'已退款', disputed:'争议中', cancelled:'已取消' };
+      return map[s] || s;
+    }
+
+    function statusStyle(s) {
+      const map = { pending:'bg-yellow-500/20 text-yellow-400', paid:'bg-blue-500/20 text-blue-400', purchased:'bg-indigo-500/20 text-indigo-400', shipping:'bg-cyan-500/20 text-cyan-400', delivered:'bg-teal-500/20 text-teal-400', completed:'bg-green-500/20 text-green-400', refunded:'bg-red-500/20 text-red-400' };
+      return map[s] || 'bg-slate-500/20 text-slate-400';
+    }
+
+    function accountStatusLabel(s) {
+      const map = { active:'活跃', paused:'暂停', banned:'封禁', expired:'过期' };
+      return map[s] || s;
+    }
+
+    function accountStatusStyle(s) {
+      const map = { active:'bg-green-500/20 text-green-400', paused:'bg-yellow-500/20 text-yellow-400', banned:'bg-red-500/20 text-red-400', expired:'bg-slate-500/20 text-slate-400' };
+      return map[s] || 'bg-slate-500/20 text-slate-400';
+    }
+
+    function productStatusLabel(s) {
+      const map = { sourced:'已采集', analyzed:'已分析', selected:'已选品', rejected:'已淘汰', archived:'已归档' };
+      return map[s] || s;
+    }
+
+    function productStatusStyle(s) {
+      const map = { sourced:'bg-blue-500/20 text-blue-400', analyzed:'bg-indigo-500/20 text-indigo-400', selected:'bg-green-500/20 text-green-400', rejected:'bg-red-500/20 text-red-400', archived:'bg-slate-500/20 text-slate-400' };
+      return map[s] || 'bg-slate-500/20 text-slate-400';
+    }
+
+    function sourceLabel(s) {
+      const map = { pdd:'拼多多', '1688':'1688', taobao:'淘宝' };
+      return map[s] || s;
+    }
+
+    function agentDisplayName(n) {
+      const map = { SourcingAgent:'采集Agent', ContentAgent:'文案Agent', PublishingAgent:'发布Agent', CustomerAgent:'客服Agent', FulfillmentAgent:'履约Agent', FinanceAgent:'财务Agent', ImageAgent:'图片Agent' };
+      return map[n] || n;
+    }
+
+    // -- 生命周期 --
+    onMounted(() => {
+      refreshAll();
+      setupAutoRefresh();
+      window.addEventListener('resize', () => { isMobile.value = window.innerWidth < 768; });
+    });
+
+    onUnmounted(() => {
+      if (refreshTimer) clearInterval(refreshTimer);
+    });
+
+    return {
+      apiBase, currentView, sidebarOpen, isMobile, loading, autoRefresh, refreshInterval,
+      toast, showAddAccount, newAccount,
+      accounts, products, orders, recentOrders, agents, chatSessions, selectedSession,
+      productFilter, orderFilter,
+      systemStatus, financeStats, statCards,
+      navItems, currentNavItem,
+      navigate, refreshAll, fetchProducts, fetchOrders,
+      triggerLogin, createAccount, selectSession,
+      toggleAutoRefresh, saveSettings,
+      formatTime, statusLabel, statusStyle,
+      accountStatusLabel, accountStatusStyle,
+      productStatusLabel, productStatusStyle,
+      sourceLabel, agentDisplayName,
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>

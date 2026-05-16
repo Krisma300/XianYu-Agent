@@ -1,0 +1,44 @@
+# ============================================================
+# 开发环境覆盖配置
+# 用法: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# ============================================================
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # 开发模式使用 root 避免挂载卷权限问题
+    user: root
+    # 挂载源码实现热重载
+    volumes:
+      - .:/app:cached
+      - app_data:/app/data
+      - app_logs:/app/logs
+    environment:
+      - APP_DEBUG=true
+      - APP_HOST=0.0.0.0
+      - APP_PORT=8000
+    # 开发模式启用 reload
+    command: >
+      python -m uvicorn main:app
+        --host 0.0.0.0
+        --port 8000
+        --reload
+        --log-level debug
+        --reload-dir /app
+    # 调试端口
+    ports:
+      - "${APP_PORT:-8000}:8000"
+      - "5678:5678"    # debugpy
+    # 开发环境不限制资源
+    deploy:
+      resources: {}
+
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
